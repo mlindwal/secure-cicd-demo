@@ -1,0 +1,7 @@
+cosign.key
+sbom*.json
+.DS_Store
+
+# Private: recruiter mail and case text, not part of the public repo
+mail-assignment.txt
+assignment-cases.txt

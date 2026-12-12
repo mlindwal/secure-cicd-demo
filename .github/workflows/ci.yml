@@ -1,0 +1,141 @@
+# CI: every change goes through the same gates, whether a human or an AI agent wrote it.
+#
+#   pull_request -> test, SAST, build, image scan          (nothing is published)
+#   push to main -> all of the above + SBOM, sign, attest,
+#                   push to registry, promote to dev via GitOps commit
+#
+# Tool versions are pinned below. In a real setup, pin actions by commit SHA too
+# and let Renovate/Dependabot propose bumps (which then pass through this same pipeline).
+name: ci
+
+on:
+  pull_request:
+    paths: ["app/**", ".github/workflows/ci.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/ci.yml"]
+
+permissions:
+  contents: read
+
+env:
+  SEMGREP_IMAGE: semgrep/semgrep:1.100.0
+  TRIVY_IMAGE: aquasec/trivy:0.58.1
+  SYFT_IMAGE: anchore/syft:v1.18.1
+  COSIGN_VERSION: v2.4.1
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+      - name: Vet and unit tests
+        working-directory: app
+        run: |
+          go vet ./...
+          go test -race -cover ./...
+
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep (Go rules + secret detection)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --config p/golang --config p/secrets --error --metrics off app/
+
+  build:
+    needs: [test, sast]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name
+        id: meta
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/parts-api" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          docker build app \
+            --build-arg VERSION="${GITHUB_SHA::7}" \
+            -t "${{ steps.meta.outputs.image }}:${GITHUB_SHA::7}"
+
+      # Gate: the image is scanned BEFORE it can be published.
+      - name: Scan image for vulnerabilities (fail on fixable HIGH/CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+            "${{ steps.meta.outputs.image }}:${GITHUB_SHA::7}"
+
+      - name: Generate SBOM (SPDX)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$SYFT_IMAGE" \
+            "docker:${{ steps.meta.outputs.image }}:${GITHUB_SHA::7}" -o spdx-json > sbom.spdx.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.spdx.json
+
+      # Everything below only runs for changes that have been reviewed and merged.
+      - name: Log in to registry
+        if: github.event_name == 'push'
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push
+        id: push
+        if: github.event_name == 'push'
+        run: |
+          docker push "${{ steps.meta.outputs.image }}:${GITHUB_SHA::7}"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${{ steps.meta.outputs.image }}:${GITHUB_SHA::7}" | cut -d@ -f2)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name == 'push'
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      # Key-based signing rather than keyless: keyless needs the public Sigstore
+      # infrastructure, which an air-gapped network cannot reach. In production the
+      # key lives in an HSM / Vault transit engine, not a CI secret.
+      - name: Sign image and attach SBOM attestation
+        if: github.event_name == 'push'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          ref="${{ steps.meta.outputs.image }}@${{ steps.push.outputs.digest }}"
+          cosign sign --yes --tlog-upload=false --key env://COSIGN_PRIVATE_KEY "$ref"
+          cosign attest --yes --tlog-upload=false --key env://COSIGN_PRIVATE_KEY \
+            --type spdxjson --predicate sbom.spdx.json "$ref"
+
+  promote-dev:
+    # GitOps: CI never touches the cluster. It only records the desired state in git;
+    # Argo CD inside the cluster pulls it. No cluster credentials exist in CI.
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin dev overlay to the new image digest
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          yq -i '.images[0].newName = strenv(IMAGE) | .images[0].digest = strenv(DIGEST) | del(.images[0].newTag)' \
+            gitops/overlays/dev/kustomization.yaml
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git commit -am "deploy(dev): parts-api ${GITHUB_SHA::7}"
+          git push

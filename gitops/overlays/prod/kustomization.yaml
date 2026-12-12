@@ -1,0 +1,13 @@
+# Changed only through a reviewed PR (promote-prod workflow + CODEOWNERS approval).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: parts-prod
+resources:
+  - ../../base
+replicas:
+  - name: parts-api
+    count: 2
+images:
+  - name: parts-api
+    newName: ghcr.io/OWNER/parts-api
+    newTag: pending-first-promotion

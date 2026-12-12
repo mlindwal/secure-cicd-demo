@@ -1,0 +1,8 @@
+# Changes to these paths need approval from the owners listed (enforced via branch protection).
+# Replace with real teams, e.g. @org/platform-team, @org/security.
+*                      @mlindwal
+/gitops/overlays/prod/ @mlindwal
+/.github/              @mlindwal
+/platform/policies/    @mlindwal
+/AGENTS.md             @mlindwal
+/.claude/              @mlindwal

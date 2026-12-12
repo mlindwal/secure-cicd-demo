@@ -1,0 +1,44 @@
+# Argo CD runs inside the cluster and PULLS desired state from git.
+# CI has no cluster credentials at all: the attack surface of the pipeline shrinks.
+# REPO_URL is filled in by scripts/bootstrap.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: parts-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: main
+    path: gitops/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: parts-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true # manual kubectl changes are reverted: git is the only source of truth
+    syncOptions:
+      - CreateNamespace=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: parts-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: REPO_URL
+    targetRevision: main
+    path: gitops/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: parts-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

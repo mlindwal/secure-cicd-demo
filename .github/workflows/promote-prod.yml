@@ -1,0 +1,43 @@
+# Promotion to prod = a pull request.
+# The PR *is* the change request: it shows exactly which signed digest moves,
+# who approved it (CODEOWNERS), and is permanently recorded in git history.
+# That replaces the manual change-board ticket with something auditable and faster.
+name: promote-prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy dev image to prod overlay and open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          name=$(yq '.images[0].newName' gitops/overlays/dev/kustomization.yaml)
+          digest=$(yq '.images[0].digest' gitops/overlays/dev/kustomization.yaml)
+          branch="promote/prod-${digest:7:12}"
+
+          export name digest
+          yq -i '.images[0].newName = strenv(name) | .images[0].digest = strenv(digest) | del(.images[0].newTag)' \
+            gitops/overlays/prod/kustomization.yaml
+
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "deploy(prod): parts-api ${digest:7:12}"
+          git push -u origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Promote parts-api to prod (${digest:7:12})" \
+            --body "Promotes the image currently running in **dev** to **prod**.
+
+          - Image: \`$name@$digest\`
+          - Signed and scanned in CI; signature is re-verified by the cluster at admission.
+
+          Approval by a CODEOWNER is required. Merging deploys (Argo CD syncs prod)."

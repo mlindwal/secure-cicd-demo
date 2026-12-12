@@ -1,0 +1,10 @@
+# Written by CI (promote-dev job) on every merge to main.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: parts-dev
+resources:
+  - ../../base
+images:
+  - name: parts-api
+    newName: ghcr.io/OWNER/parts-api
+    newTag: pending-first-ci-run

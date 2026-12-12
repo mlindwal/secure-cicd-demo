@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./cosign.key)",
+      "Read(./.env*)",
+      "Edit(./gitops/overlays/prod/**)",
+      "Edit(./.github/**)",
+      "Edit(./platform/policies/**)",
+      "Edit(./AGENTS.md)",
+      "Edit(./.claude/**)",
+      "Bash(git push*)",
+      "Bash(gh pr merge*)",
+      "Bash(kubectl *)",
+      "Bash(helm *)",
+      "Bash(cosign *)"
+    ]
+  }
+}

@@ -1,33 +1,46 @@
 # Admission control: the cluster itself refuses any image in the app namespaces
 # that was not signed by the CI key. Even someone with kubectl access cannot
 # deploy an unreviewed image. COSIGN_PUBLIC_KEY is filled in by scripts/bootstrap.sh.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
   name: verify-image-signature
 spec:
-  validationFailureAction: Enforce
-  webhookTimeoutSeconds: 30
-  background: false
-  rules:
-    - name: require-ci-signature
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [parts-dev, parts-prod]
-      verifyImages:
-        - imageReferences: ["*"]
-          required: true
-          verifyDigest: true
-          mutateDigest: true
-          attestors:
-            - entries:
-                - keys:
-                    publicKeys: |-
-                      COSIGN_PUBLIC_KEY
-                    # CI signs with --tlog-upload=false (air-gapped: no public Rekor)
-                    rekor:
-                      ignoreTlog: true
-                    ctlog:
-                      ignoreSCT: true
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [parts-dev, parts-prod]
+  matchImageReferences:
+    - glob: "*" # every image in these namespaces must be signed, not just ours
+  attestors:
+    - name: ci
+      cosign:
+        key:
+          data: |
+            COSIGN_PUBLIC_KEY
+        # CI signs with --tlog-upload=false (air-gapped: no public Rekor)
+        ctlog:
+          insecureIgnoreTlog: true
+          insecureIgnoreSCT: true
+  validationConfigurations:
+    required: true
+    verifyDigest: true
+    mutateDigest: true
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.ci])).all(e, e > 0)
+      message: "Image is not signed by the CI pipeline key."

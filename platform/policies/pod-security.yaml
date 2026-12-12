@@ -1,34 +1,26 @@
 # Baseline hardening as code instead of as a checklist in a wiki.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Written in CEL, the same expression language as Kubernetes' native ValidatingAdmissionPolicy.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: pod-hardening
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: require-non-root
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [parts-dev, parts-prod]
-      validate:
-        message: "Containers must run as non-root (spec.securityContext.runAsNonRoot: true)."
-        pattern:
-          spec:
-            securityContext:
-              runAsNonRoot: true
-    - name: disallow-privilege-escalation
-      match:
-        any:
-          - resources:
-              kinds: [Pod]
-              namespaces: [parts-dev, parts-prod]
-      validate:
-        message: "allowPrivilegeEscalation must be false."
-        pattern:
-          spec:
-            containers:
-              - securityContext:
-                  allowPrivilegeEscalation: false
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [parts-dev, parts-prod]
+  validations:
+    - expression: "object.spec.?securityContext.?runAsNonRoot.orValue(false) == true"
+      message: "Pods must run as non-root (spec.securityContext.runAsNonRoot: true)."
+    - expression: >-
+        object.spec.containers.all(c,
+          c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false)
+      message: "Every container must set securityContext.allowPrivilegeEscalation: false."

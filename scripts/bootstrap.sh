@@ -29,7 +29,7 @@ kubectl -n argocd rollout status deploy/argocd-repo-server --timeout=300s
 echo "==> Installing Kyverno"
 helm repo add kyverno https://kyverno.github.io/kyverno/ >/dev/null 2>&1 || true
 helm repo update kyverno >/dev/null
-helm upgrade --install kyverno kyverno/kyverno -n kyverno --create-namespace --wait --timeout 5m
+helm upgrade --install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --wait --timeout 5m
 
 echo "==> Applying admission policies"
 kubectl apply -f platform/policies/pod-security.yaml

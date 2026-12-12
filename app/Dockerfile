@@ -1,7 +1,7 @@
 # Multi-stage build: compilers and source never reach the runtime image.
 # In an air-gapped setup both base images would come from an internal,
 # pre-scanned mirror (e.g. registry.internal/golang) pinned by digest.
-FROM golang:1.25-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 RUN go mod download

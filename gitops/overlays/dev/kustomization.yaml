@@ -6,5 +6,5 @@ resources:
   - ../../base
 images:
   - name: parts-api
-    newName: ghcr.io/OWNER/parts-api
-    newTag: pending-first-ci-run
+    newName: ghcr.io/mlindwal/parts-api
+    digest: sha256:93e6088ad2550e23dd6ca3c8213e83feea4d6849447fe24ed5df837be1811a87

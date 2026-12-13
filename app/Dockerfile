@@ -15,6 +15,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
 # Distroless: no shell, no package manager, runs as non-root.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/parts-api /parts-api
-USER nonroot:nonroot
+# Numeric UID (= "nonroot" in distroless) so Kubernetes can verify runAsNonRoot.
+USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/parts-api"]

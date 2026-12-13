@@ -9,5 +9,5 @@ replicas:
     count: 2
 images:
   - name: parts-api
-    newName: ghcr.io/OWNER/parts-api
-    newTag: pending-first-promotion
+    newName: ghcr.io/mlindwal/parts-api
+    digest: sha256:2a2bf49157c9224f4245f072963ea20fa2834b976e2b8834c81eb220945def2f

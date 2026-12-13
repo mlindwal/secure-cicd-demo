@@ -7,4 +7,4 @@ resources:
 images:
   - name: parts-api
     newName: ghcr.io/mlindwal/parts-api
-    digest: sha256:9e76cfe5ebcc49865ddad76a5648fa71ad4005c6c4c3016339cc100311f79f4c
+    digest: sha256:2a2bf49157c9224f4245f072963ea20fa2834b976e2b8834c81eb220945def2f
